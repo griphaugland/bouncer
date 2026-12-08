@@ -16,6 +16,7 @@ import type { Socket } from "bun";
 import { Conn } from "./conn";
 import { takeLines } from "./lines";
 import { advise, agentSessions, type ExternalJob, externalJobs } from "./observe";
+import { Outbox } from "./outbox";
 import { paths } from "./paths";
 import { compilerServers, descendants, getPlatform, killTree, type LoadSample, type Proc } from "./platform";
 import { DEFAULT_POLICY, loadPolicy, type Policy } from "./policy";
@@ -37,6 +38,8 @@ import { VERSION } from "./version";
 interface SockData {
   buf: string;
   decoder: TextDecoder;
+  /** Replies the socket has not taken yet; flushed on `drain`. */
+  out: Outbox;
   jobId?: number;
 }
 
@@ -150,7 +153,8 @@ export async function runDaemon(): Promise<void> {
   const reportedExternal = new Set<number>();
 
   const send = (s: Socket<SockData> | undefined, msg: ServerMsg) => {
-    s?.write(`${JSON.stringify({ ...msg, v: PROTOCOL_VERSION })}\n`);
+    // Never a bare `s.write`: a reply over the ~8 KB socket buffer would be cut short.
+    s?.data?.out.send(s, `${JSON.stringify({ ...msg, v: PROTOCOL_VERSION })}\n`);
   };
 
   const notify = (message: string) => {
@@ -447,7 +451,10 @@ export async function runDaemon(): Promise<void> {
     unix: paths.socket,
     socket: {
       open(s) {
-        s.data = { buf: "", decoder: new TextDecoder() };
+        s.data = { buf: "", decoder: new TextDecoder(), out: new Outbox() };
+      },
+      drain(s) {
+        s.data?.out.flush(s);
       },
       data(s, chunk) {
         const { lines, rest } = takeLines(s.data.buf + s.data.decoder.decode(chunk, { stream: true }));

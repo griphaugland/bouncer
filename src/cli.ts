@@ -1,4 +1,5 @@
-import { ask } from "./conn";
+import { ask, Conn } from "./conn";
+import { paths } from "./paths";
 import type { JobView, Load, StatusSnapshot } from "./protocol";
 import { sessionId } from "./run";
 import { nextClockTime, parseDelay, pickEnv } from "./schedule";
@@ -39,9 +40,20 @@ function notRunning(): never {
   process.exit(1);
 }
 
+/** A daemon that accepts a connection is alive. Restarting it would drop its queue for nothing. */
+async function notAnswering(): Promise<never> {
+  const conn = await Conn.open(1000);
+  if (!conn) notRunning();
+  conn.close();
+  console.error(
+    `bouncer: the daemon is running but didn't answer in time. It is still queueing jobs; don't reinstall. See ${paths.log}.`,
+  );
+  process.exit(1);
+}
+
 async function fetchStatus(): Promise<StatusSnapshot> {
   const reply = await ask({ op: "status" });
-  if (reply?.type !== "status") notRunning();
+  if (reply?.type !== "status") return notAnswering();
   if (reply.status.version !== VERSION) {
     process.stderr.write(
       `${err.yellow("!")} the running daemon is v${reply.status.version ?? "?"}, this CLI is v${VERSION}. Run ${err.bold("bouncer install")} to restart it.\n`,

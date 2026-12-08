@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- `bouncer status`, `doctor` and the menu bar reported a healthy daemon as "not running" on a busy Mac. The status reply had outgrown the ~8 KB socket buffer and the daemon sent only the first 8192 bytes, so clients waited for a line ending that never came. Replies of any size now arrive whole. The daemon kept queueing throughout; only the view of it was broken.
+- When the daemon is alive but slow to answer, `status` and `doctor` now say so instead of advising `bouncer install`. Restarting a live daemon drops its queue.
+
 ## [0.5.2] - 2026-11-02
 
 ### Fixed

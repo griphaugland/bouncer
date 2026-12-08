@@ -97,6 +97,27 @@ describe("daemon + clients", () => {
     expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["a-start", "a-end", "b-start", "b-end"]);
   });
 
+  test("a status reply larger than the socket buffer still arrives whole", async () => {
+    // A unix socket buffer holds about 8 KB. On a busy machine the snapshot outgrew it, the daemon
+    // sent only the first 8192 bytes and every client reported a healthy daemon as not running.
+    const padding = "x".repeat(4000);
+    const jobs = Array.from({ length: 6 }, (_, i) =>
+      bouncer(["run", "--slot", "t", "--", "sh", "-c", `sleep 2 # ${i} ${padding}`], { BOUNCER_SESSION: `big${i}` }),
+    );
+    try {
+      let snap = await status();
+      await waitFor(async () => {
+        snap = await status();
+        return snap.running.length + snap.queued.length === jobs.length;
+      });
+      expect(JSON.stringify(snap).length).toBeGreaterThan(8192 * 2);
+      expect(snap.queued.length).toBe(jobs.length - 1);
+    } finally {
+      for (const j of jobs) j.kill();
+      await Promise.all(jobs.map((j) => j.exited));
+    }
+  });
+
   test("a prioritized session preempts a running job, which reruns afterwards", async () => {
     const log = join(home, "preempt.log");
     const a = bouncer(

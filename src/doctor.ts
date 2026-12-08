@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { agents } from "./agents";
 import { shimmedTools } from "./classify";
-import { ask } from "./conn";
+import { ask, Conn } from "./conn";
 import { readJson } from "./files";
 import { homebrewInstall } from "./install";
 import { describe, recommend, scanMachine } from "./machine";
@@ -103,10 +103,14 @@ export async function doctorCommand(): Promise<void> {
       add("fail", "socket is accessible to other users", "restart the daemon: `bouncer install`");
     }
   } else {
+    const alive = await Conn.open(1000);
+    alive?.close();
     add(
       "fail",
-      "daemon not answering on its socket",
-      `check ${paths.log} and ${join(paths.home, "daemon.stdout.log")}`,
+      alive ? "daemon is running but not answering in time" : "daemon not answering on its socket",
+      alive
+        ? `it is still queueing jobs, so don't reinstall; check ${paths.log}`
+        : `check ${paths.log} and ${join(paths.home, "daemon.stdout.log")}`,
     );
   }
 

@@ -13,6 +13,10 @@ export interface Policy {
     yellowFreePercent: number;
     /** Below this % of free memory: nothing new starts and the newest job is reaped. */
     redFreePercent: number;
+    /** One-minute load average per core at or above this: one heavy job at a time. 0 turns it off. */
+    yellowLoadPerCore: number;
+    /** Swap traffic (in + out, MB/s over 20 s) at or above this: one heavy job at a time. 0 turns it off. */
+    yellowSwapMbPerSec: number;
   };
   reaper: {
     /** Minimum gap between two reaps, so memory has time to recover. */
@@ -47,7 +51,7 @@ export interface Policy {
 export const DEFAULT_POLICY: Policy = {
   maxConcurrent: 2,
   slots: { dotnet: 1, node: 2, xcode: 1, rust: 1, go: 1, jvm: 1, docker: 1 },
-  gate: { yellowFreePercent: 25, redFreePercent: 12 },
+  gate: { yellowFreePercent: 25, redFreePercent: 12, yellowLoadPerCore: 1.5, yellowSwapMbPerSec: 20 },
   reaper: { cooldownSeconds: 30, compilerServerIdleSeconds: 30, stopGraceSeconds: 10, killCompilerServers: true },
   countOutsideBuilds: true,
   notifications: true,
@@ -111,8 +115,9 @@ export function renderPolicy(p: Policy, header: string[] = []): string {
   return `# Bouncer policy. The daemon picks up edits within a few seconds.
 ${header.map((h) => `# ${h}`).join("\n")}${header.length ? "\n" : ""}#
 # Gate is decided by the kernel's memory pressure level and the % of free memory.
-# Swap is shown in \`bouncer status\` but never gates: macOS keeps swap full long
-# after the pressure is gone. Re-tune for this Mac any time: \`bouncer tune\`.
+# CPU load and swap traffic can also slow it to one heavy job at a time; they never stop a job.
+# How much swap is used never gates: macOS keeps swap full long after the pressure is gone.
+# Re-tune for this Mac any time: \`bouncer tune\`.
 
 # Heavy jobs allowed at once across all slots.
 maxConcurrent: ${p.maxConcurrent}
@@ -124,6 +129,8 @@ ${slots}
 gate:
   yellowFreePercent: ${p.gate.yellowFreePercent}   # below: one heavy job at a time (or pressure level "warn")
   redFreePercent: ${p.gate.redFreePercent}      # below: nothing starts, newest job stopped (or pressure "critical")
+  yellowLoadPerCore: ${p.gate.yellowLoadPerCore}    # load average per core at or above: one heavy job at a time (0 = off)
+  yellowSwapMbPerSec: ${p.gate.yellowSwapMbPerSec}    # swap traffic in MB/s at or above: one heavy job at a time (0 = off)
 
 reaper:
   cooldownSeconds: ${p.reaper.cooldownSeconds}
@@ -162,6 +169,15 @@ function positive(value: unknown, fallback: number, name: string): number {
   return value;
 }
 
+/** For limits where 0 means "off". */
+function zeroOrMore(value: unknown, fallback: number, name: string): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`policy: ${name} must be 0 or a positive number, got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
 function bool(value: unknown, fallback: boolean, name: string): boolean {
   if (value === undefined) return fallback;
   if (typeof value !== "boolean")
@@ -182,6 +198,8 @@ export function parsePolicy(raw: unknown): Policy {
     gate: {
       yellowFreePercent: positive(r.gate?.yellowFreePercent, d.gate.yellowFreePercent, "gate.yellowFreePercent"),
       redFreePercent: positive(r.gate?.redFreePercent, d.gate.redFreePercent, "gate.redFreePercent"),
+      yellowLoadPerCore: zeroOrMore(r.gate?.yellowLoadPerCore, d.gate.yellowLoadPerCore, "gate.yellowLoadPerCore"),
+      yellowSwapMbPerSec: zeroOrMore(r.gate?.yellowSwapMbPerSec, d.gate.yellowSwapMbPerSec, "gate.yellowSwapMbPerSec"),
     },
     reaper: {
       cooldownSeconds: positive(r.reaper?.cooldownSeconds, d.reaper.cooldownSeconds, "reaper.cooldownSeconds"),

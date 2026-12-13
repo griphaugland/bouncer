@@ -47,6 +47,16 @@ describe("admission", () => {
     expect(second.waitReason).toContain("one heavy job at a time");
   });
 
+  test("a job held by a yellow load is told which signal is holding it", () => {
+    const s = new Scheduler(policy);
+    s.load = "yellow";
+    s.loadCause = "CPU load 44.1 on 18 cores";
+    s.enqueue(job("node"), 0);
+    const second = s.enqueue(job("node"), 0);
+    s.tick(1);
+    expect(second.waitReason).toBe("CPU load 44.1 on 18 cores, one heavy job at a time");
+  });
+
   test("red load admits nothing", () => {
     const s = new Scheduler(policy);
     s.load = "red";

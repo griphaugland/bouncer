@@ -102,8 +102,13 @@ export function segment(st: StatusSnapshot): string {
   if (st.running.length) parts.push(`${st.running.length} running`);
   if (st.queued.length) parts.push(out.yellow(`${st.queued.length} waiting`));
   if (st.external.length) parts.push(out.yellow(`${st.external.length} outside`));
-  if (st.load !== "green") parts.push(tone(LOAD_TONE[st.load], `${st.freePercent}% free`));
+  if (st.load !== "green") parts.push(tone(LOAD_TONE[st.load], notGreenBecause(st)));
   return parts.length ? `${dot} bouncer ${parts.join(out.dim(" · "))}` : `${dot} bouncer`;
+}
+
+/** Memory causes read best as the free percentage; CPU and swap causes name themselves. */
+function notGreenBecause(st: StatusSnapshot): string {
+  return st.loadCause && !st.loadCause.startsWith("memory") ? st.loadCause : `${st.freePercent}% free`;
 }
 
 export function renderStatus(st: StatusSnapshot): string[] {
@@ -118,7 +123,8 @@ export function renderStatus(st: StatusSnapshot): string[] {
   const facts = [
     `${st.freePercent}% free`,
     `pressure ${pressure}`,
-    `swap ${size(st.swapUsedMb)}`,
+    `swap ${size(st.swapUsedMb)}${st.swapMbPerSec ? ` (${st.swapMbPerSec} MB/s)` : ""}`,
+    st.loadAvg1 !== undefined && st.cores ? `cpu load ${st.loadAvg1.toFixed(1)} on ${st.cores} cores` : "",
     st.diskFreeGb >= 0 ? `disk ${st.diskFreeGb} GB` : "",
   ].filter(Boolean);
   lines.push(`${mark.dot(LOAD_TONE[st.load])} ${out.bold(LOAD_TITLE[st.load])}   ${out.dim(facts.join(" · "))}`);

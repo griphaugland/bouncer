@@ -5,6 +5,12 @@ export interface LoadSample {
   freePercent: number;
   swapUsedMb: number;
   swapTotalMb: number;
+  /** Swap-ins plus swap-outs since boot. Only its rate of change means anything. */
+  swapIoMb: number;
+  /** One-minute load average: threads running or waiting to run. */
+  loadAvg1: number;
+  /** Logical cores, to read the load average against. */
+  cores: number;
 }
 
 export interface Proc {

@@ -113,6 +113,8 @@ slots:
 gate:
   yellowFreePercent: 25   # below: one heavy job at a time
   redFreePercent: 12      # below: nothing new starts; the newest job is stopped
+  yellowLoadPerCore: 1.5  # load average per core at or above: one heavy job at a time (0 = off)
+  yellowSwapMbPerSec: 20  # swap traffic at or above: one heavy job at a time (0 = off)
 tools:                    # gate more commands (run `bouncer shims` after editing)
   bazel: { slot: jvm, heavy: [build, test, run] }
   docker: false           # stop gating one

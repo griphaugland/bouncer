@@ -14,6 +14,7 @@ import {
 import { basename, join } from "node:path";
 import type { Socket } from "bun";
 import { Conn } from "./conn";
+import { assessLoad, SwapMeter } from "./gate";
 import { takeLines } from "./lines";
 import { advise, agentSessions, type ExternalJob, externalJobs } from "./observe";
 import { Outbox } from "./outbox";
@@ -23,7 +24,6 @@ import { DEFAULT_POLICY, loadPolicy, type Policy } from "./policy";
 import {
   type ClientMsg,
   type JobView,
-  type Load,
   PROTOCOL_VERSION,
   type ScheduledRecord,
   type ServerMsg,
@@ -83,16 +83,6 @@ function lockDown(): void {
   if (existsSync(paths.jobLogs)) chmodSync(paths.jobLogs, 0o700);
 }
 
-// Integration tests pin the load so they don't depend on how busy the test machine is.
-const LOAD_OVERRIDE = process.env.BOUNCER_LOAD_OVERRIDE as Load | undefined;
-
-export function classifyLoad(sample: LoadSample, policy: Policy): Load {
-  if (LOAD_OVERRIDE === "green" || LOAD_OVERRIDE === "yellow" || LOAD_OVERRIDE === "red") return LOAD_OVERRIDE;
-  if (sample.pressureLevel >= 4 || sample.freePercent < policy.gate.redFreePercent) return "red";
-  if (sample.pressureLevel >= 2 || sample.freePercent < policy.gate.yellowFreePercent) return "yellow";
-  return "green";
-}
-
 function short(cmd: string, n = 60): string {
   return cmd.length > n ? `${cmd.slice(0, n - 1)}…` : cmd;
 }
@@ -133,7 +123,11 @@ export async function runDaemon(): Promise<void> {
   const sockets = new Map<number, Socket<SockData>>();
   const lastSent = new Map<number, string>();
   let sample: LoadSample = platform.sampleLoad();
-  sched.load = classifyLoad(sample, policy);
+  const swapMeter = new SwapMeter();
+  let swapMbPerSec = swapMeter.push(Date.now(), sample.swapIoMb);
+  let assessment = assessLoad(sample, policy, swapMbPerSec);
+  sched.load = assessment.load;
+  if (assessment.cause) sched.loadCause = assessment.cause;
   let procs: Proc[] = [];
   let topProcesses: StatusSnapshot["topProcesses"] = [];
   let oomEvents = 0;
@@ -238,6 +232,10 @@ export async function runDaemon(): Promise<void> {
       freePercent: sample.freePercent,
       swapUsedMb: Math.round(sample.swapUsedMb),
       swapTotalMb: Math.round(sample.swapTotalMb),
+      loadAvg1: sample.loadAvg1,
+      cores: sample.cores,
+      swapMbPerSec: Math.round(swapMbPerSec),
+      loadCause: assessment.cause,
       maxConcurrent: policy.maxConcurrent,
       slots: [...slotNames].map((name) => ({
         name,
@@ -550,9 +548,14 @@ export async function runDaemon(): Promise<void> {
     } catch (e) {
       log(`load sample failed: ${(e as Error).message}`);
     }
-    const load = classifyLoad(sample, policy);
+    swapMbPerSec = swapMeter.push(now, sample.swapIoMb);
+    assessment = assessLoad(sample, policy, swapMbPerSec, sched.load);
+    const load = assessment.load;
+    if (assessment.cause) sched.loadCause = assessment.cause;
     if (load !== sched.load) {
-      log(`load ${sched.load} -> ${load} (pressure=${sample.pressureLevel} free=${sample.freePercent}%)`);
+      log(
+        `load ${sched.load} -> ${load} (${assessment.cause ? `${assessment.cause}; ` : ""}pressure=${sample.pressureLevel} free=${sample.freePercent}% cpu=${sample.loadAvg1.toFixed(1)}/${sample.cores} swap=${Math.round(swapMbPerSec)}MB/s)`,
+      );
       if (load === "red") notify(`Memory critical (${sample.freePercent}% free). Holding all new builds.`);
       sched.load = load;
     }

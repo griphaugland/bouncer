@@ -79,6 +79,12 @@ export interface StatusSnapshot {
   freePercent: number;
   swapUsedMb: number;
   swapTotalMb: number;
+  /** Optional: a daemon older than the CLI does not send these. */
+  loadAvg1?: number;
+  cores?: number;
+  swapMbPerSec?: number;
+  /** Why the load is not green, e.g. "CPU load 44.1 on 18 cores". */
+  loadCause?: string;
   maxConcurrent: number;
   slots: { name: string; capacity: number; used: number }[];
   running: JobView[];

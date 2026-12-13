@@ -26,6 +26,19 @@ export function parseDuration(s: string): number {
   return days * 86_400 + sec;
 }
 
+/** `sysctl -n vm.loadavg` prints `{ 44.12 51.99 45.10 }`; the first number is the last minute. */
+export function parseLoadAvg(text: string): number {
+  const n = Number(text.replace(/[{}]/g, "").trim().split(/\s+/)[0]);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Swap-ins plus swap-outs, in MB, from `vm_stat` (which counts pages and states the page size). */
+export function parseSwapIoMb(vmStat: string): number {
+  const pageSize = Number(vmStat.match(/page size of (\d+) bytes/)?.[1]) || 16_384;
+  const pages = (name: string) => Number(vmStat.match(new RegExp(`^${name}:\\s+(\\d+)`, "m"))?.[1]) || 0;
+  return ((pages("Swapins") + pages("Swapouts")) * pageSize) / 1024 ** 2;
+}
+
 const DIAG_DIR = "/Library/Logs/DiagnosticReports";
 
 export const macos: Platform = {
@@ -36,12 +49,22 @@ export const macos: Platform = {
       "kern.memorystatus_vm_pressure_level",
       "kern.memorystatus_level",
       "vm.swapusage",
+      "vm.loadavg",
+      "hw.ncpu",
     ]).split("\n");
+    // A failed vm_stat must not cost the memory reading: 0 reads as "no swap traffic".
+    let swapIoMb = 0;
+    try {
+      swapIoMb = parseSwapIoMb(run(["/usr/bin/vm_stat"]));
+    } catch {}
     return {
       pressureLevel: Number(out[0]) || 1,
       freePercent: Number(out[1]) || 0,
       swapUsedMb: parseMb(out[2] ?? "", "used"),
       swapTotalMb: parseMb(out[2] ?? "", "total"),
+      swapIoMb,
+      loadAvg1: parseLoadAvg(out[3] ?? ""),
+      cores: Number(out[4]) || 0,
     };
   },
 

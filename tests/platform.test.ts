@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { descendants, isCompilerServer, type Proc } from "../src/platform";
+import { macos, parseLoadAvg, parseSwapIoMb } from "../src/platform/macos";
 
 describe("isCompilerServer", () => {
   test.each([
@@ -46,4 +47,32 @@ test("Homebrew installs link to the version-independent opt path", () => {
   const expected = "/opt/homebrew/opt/dotnet/bin/dotnet";
   const { existsSync } = require("node:fs");
   expect(homebrewStablePath(brewDotnet)).toBe(existsSync(expected) ? expected : null);
+});
+
+describe("load and swap readings", () => {
+  test("parseLoadAvg takes the one-minute figure", () => {
+    expect(parseLoadAvg("{ 44.12 51.99 45.10 }")).toBe(44.12);
+    expect(parseLoadAvg("")).toBe(0);
+    expect(parseLoadAvg("{ nonsense }")).toBe(0);
+  });
+
+  test("parseSwapIoMb adds swap-ins and swap-outs using the page size vm_stat states", () => {
+    const vmStat = [
+      "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+      "Pages free:                               12345.",
+      "Pageins:                                43532727.",
+      "Swapins:                                    1000.",
+      "Swapouts:                                   3000.",
+    ].join("\n");
+    expect(parseSwapIoMb(vmStat)).toBe((4000 * 16384) / 1024 ** 2);
+    expect(parseSwapIoMb("")).toBe(0);
+  });
+
+  test.skipIf(process.platform !== "darwin")("the real sampler reads a load average and a core count", () => {
+    const s = macos.sampleLoad();
+    expect(s.cores).toBeGreaterThan(0);
+    expect(s.loadAvg1).toBeGreaterThan(0);
+    expect(s.swapIoMb).toBeGreaterThanOrEqual(0);
+    expect(s.freePercent).toBeGreaterThan(0);
+  });
 });

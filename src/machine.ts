@@ -95,7 +95,8 @@ export function macosMajor(version: string): number {
 export interface Tuning {
   maxConcurrent: number;
   slots: Record<string, number>;
-  gate: Policy["gate"];
+  /** Only the memory limits depend on the machine; the load and swap limits keep the user's values. */
+  gate: Pick<Policy["gate"], "yellowFreePercent" | "redFreePercent">;
   /** One line per decision, for the policy header and `bouncer tune`. */
   reasons: string[];
 }

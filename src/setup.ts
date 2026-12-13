@@ -53,7 +53,12 @@ function liveSessions(): number {
 }
 
 function tunedPolicy(base: Policy, t: Tuning): Policy {
-  return { ...base, maxConcurrent: t.maxConcurrent, slots: { ...base.slots, ...t.slots }, gate: t.gate };
+  return {
+    ...base,
+    maxConcurrent: t.maxConcurrent,
+    slots: { ...base.slots, ...t.slots },
+    gate: { ...base.gate, ...t.gate },
+  };
 }
 
 function header(m: MachineProfile, t: Tuning, sessions: number): string[] {

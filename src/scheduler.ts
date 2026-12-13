@@ -41,6 +41,8 @@ const TERMINAL: ReadonlySet<JobState> = new Set(["done", "reaped", "cancelled"])
 export class Scheduler {
   readonly jobs = new Map<number, Job>();
   load: Load = "green";
+  /** Why the load is yellow, shown to the jobs it holds back. */
+  loadCause = "memory pressure elevated";
   /**
    * Slots taken by heavy builds Bouncer did not start (IDE, unshimmed sessions). They count
    * against capacity but are never preempted or reaped: Bouncer has no lease on them.
@@ -200,7 +202,7 @@ export class Scheduler {
   private blockReason(job: Job, bySlot: Map<string, number>, total: number): string | null {
     const high = job.priority === "high";
     if (this.load === "red") return "memory critical, nothing new starts";
-    if (this.load === "yellow" && !high && total > 0) return "memory pressure elevated, one heavy job at a time";
+    if (this.load === "yellow" && !high && total > 0) return `${this.loadCause}, one heavy job at a time`;
     const cap = this.capacity(job.slot);
     const outside = this.external.get(job.slot) ?? 0;
     if ((bySlot.get(job.slot) ?? 0) + outside >= cap) {

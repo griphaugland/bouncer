@@ -350,3 +350,60 @@ test("a broken policy.yaml never stops the daemon: it runs on defaults and says 
     rmSync(broken, { recursive: true, force: true });
   }
 });
+
+// Its own daemon, with the load left unpinned: the tests above pin it green, so they never see
+// the gate read the machine.
+describe("the gate reads CPU load from the real machine", () => {
+  test("a load-average limit any machine exceeds gives yellow, and the waiting job says why", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bouncer-gate-"));
+    // Memory limits far out of reach and a CPU limit of practically zero: only CPU load can trip.
+    writeFileSync(
+      join(dir, "policy.yaml"),
+      "maxConcurrent: 4\nslots:\n  t: 2\ngate:\n  yellowFreePercent: 2\n  redFreePercent: 1\n  yellowLoadPerCore: 0.000001\n  yellowSwapMbPerSec: 0\ncountOutsideBuilds: false\nnotifications: false\nreaper:\n  killCompilerServers: false\njanitor:\n  roots: []\n",
+    );
+    const gateEnv: Record<string, string> = { ...(process.env as Record<string, string>), BOUNCER_HOME: dir };
+    delete gateEnv.BOUNCER_LOAD_OVERRIDE;
+    delete gateEnv.BOUNCER_JOB;
+    delete gateEnv.BOUNCER_BYPASS;
+    const run = (args: string[]) =>
+      Bun.spawn([process.execPath, MAIN, ...args], { env: gateEnv, stdout: "pipe", stderr: "pipe" });
+    const snapshot = async () => JSON.parse(await new Response(run(["status", "--json"]).stdout).text());
+    const gateDaemon = Bun.spawn([process.execPath, MAIN, "daemon"], {
+      env: gateEnv,
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const jobs: Subprocess[] = [];
+    try {
+      await waitFor(() => existsSync(join(dir, "bouncer.sock")));
+      const st = await snapshot();
+      expect(st.cores).toBeGreaterThan(0);
+      expect(st.loadAvg1).toBeGreaterThan(0);
+      expect(st.load).not.toBe("green");
+      // A machine whose kernel reports memory pressure names that first; nothing more to learn here.
+      if (!st.loadCause.startsWith("CPU load")) return;
+      expect(st.load).toBe("yellow");
+      expect(st.loadCause).toBe(`CPU load ${st.loadAvg1.toFixed(1)} on ${st.cores} cores`);
+
+      // The slot holds two, but yellow lets one heavy job run at a time.
+      jobs.push(run(["run", "--slot", "t", "--", "sleep", "3"]));
+      await waitFor(async () => (await snapshot()).running.length === 1);
+      jobs.push(run(["run", "--slot", "t", "--", "sleep", "0.1"]));
+      let waiting: { waitReason?: string } | undefined;
+      await waitFor(async () => {
+        const now = await snapshot();
+        waiting = now.queued[0];
+        return Boolean(waiting?.waitReason) || !now.loadCause.startsWith("CPU load");
+      });
+      if (waiting?.waitReason)
+        expect(waiting.waitReason).toMatch(/^CPU load [\d.]+ on \d+ cores, one heavy job at a time$/);
+      expect(readFileSync(join(dir, "daemon.log"), "utf8")).toMatch(/started .* load=yellow/);
+    } finally {
+      for (const j of jobs) j.kill();
+      await Promise.all(jobs.map((j) => j.exited));
+      gateDaemon.kill();
+      await gateDaemon.exited;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

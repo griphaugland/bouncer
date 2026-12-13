@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- The gate now also looks at CPU load and swap traffic. Until now it read only free memory and the kernel's pressure level, so it stayed "clear" on a Mac at load 44 on 18 cores with swap full. A one-minute load average of 1.5 per core or more, or 20 MB/s of swap traffic sustained over 20 s, now drops it to one heavy job at a time. Neither ever stops a running job; only memory does that. Tune or turn off with `gate.yellowLoadPerCore` and `gate.yellowSwapMbPerSec` in `policy.yaml` (0 = off). Policies without the keys get the defaults.
+- `bouncer status` shows the load average and swap traffic, and a waiting job says which signal is holding it ("CPU load 44.1 on 18 cores, one heavy job at a time").
+
 ### Fixed
 - `bouncer status`, `doctor` and the menu bar reported a healthy daemon as "not running" on a busy Mac. The status reply had outgrown the ~8 KB socket buffer and the daemon sent only the first 8192 bytes, so clients waited for a line ending that never came. Replies of any size now arrive whole. The daemon kept queueing throughout; only the view of it was broken.
 - When the daemon is alive but slow to answer, `status` and `doctor` now say so instead of advising `bouncer install`. Restarting a live daemon drops its queue.

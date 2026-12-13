@@ -55,7 +55,11 @@ project folder.
 **Slots and the gate.** Each heavy tool maps to a slot with a capacity (`dotnet 1`, `node 2`, …)
 plus a global `maxConcurrent`. The kernel's pressure level and free-memory percentage give three
 states: *Clear* (slots decide), *Tight* (one heavy job at a time), *Holding the door* (nothing
-starts; normal jobs are stopped, newest first, at most one every 30 s).
+starts; normal jobs are stopped, newest first, at most one every 30 s). A high load average
+(1.5 per core by default) or sustained swap traffic (20 MB/s over 20 s) also gives *Tight*, because
+memory alone read "clear" on a Mac at load 44 on 18 cores. They never give *Holding the door*: a
+busy CPU is no reason to stop a build that is already running. How much swap is in use is ignored;
+macOS keeps it full long after the pressure has gone.
 
 **The connection is the lease.** A shim holds its socket connection for the job's lifetime. If the
 shim dies, the slot frees. Live state stays in memory; the database is history only.
